@@ -932,10 +932,13 @@ def test_the_publish_side_is_gated_off_and_nothing_else_is(release: Workflow) ->
     GitHub release this ruling describes impossible to cut.
     """
     blocks = release.job_blocks()
+    #  D1037: a line that IS an `if:` key and names the gate, not a line equal to it -- both
+    #  conditions now carry a second clause. The header's mention is a comment, so the mutation
+    #  this shape was written against (delete both real keys, watch the count hold) still fails.
     gated = [
         job
         for job, body in blocks.items()
-        if any(line.strip() == f"if: {PUBLISH_GATE}" for line in body)
+        if any(line.strip().startswith("if:") and PUBLISH_GATE in line for line in body)
     ]
     assert gated == list(PUBLISH_SIDE), gated
     assert set(blocks) - set(gated) == {"tag-guard", "ci", "build", "provenance"}, sorted(blocks)
@@ -2119,3 +2122,102 @@ def test_a_bootstrap_round_matching_no_file_fails_rather_than_publishing_nothing
     assert 'if [ "$kept" != "2" ]' in body
     assert "expected an sdist + a wheel" in body
     assert "$GITHUB_OUTPUT" in body, "the four group outputs are what the `if:` conditions read"
+
+
+# ==================================================================================================
+# D1037, a user ruling of 2026-11-29: a FULL RELEASE publishes with the six signed SBOMs, a
+# BOOTSTRAP ROUND need not. The fourteen PyPI names are claimed one at a time (D1034, D1036), so
+# gating each round on section 7.3 rule 4 would mean eighty-four trivy runs over a tree that does
+# not move between rounds, and fourteen chances for a flake to abort a round mid-upload onto
+# immutable filenames. What these four freeze is that the waiver is SCOPED, and that what scopes it
+# is a step rather than an expression, because an expression on `inputs` cannot be run here.
+# ==================================================================================================
+
+
+def _job_level_conditions(block: tuple[str, ...]) -> list[str]:
+    """The `if:` keys that belong to the JOB, not to one of its steps.
+
+    `publish` carries five: its own, and the four D1036 put on the upload steps. They are told
+    apart by depth, which is how a reader tells them apart too -- a job key is indented four and a
+    step key eight. Filtering on `"if:" in line` instead is what made the first version of
+    `test_publish_runs_past_a_skipped_sbom_sign_and_still_waits_for_it` fail with five.
+    """
+    return [line.strip() for line in block if line.startswith("    if:")]
+
+
+def test_only_a_named_bootstrap_round_may_skip_the_sbom_gate(release: Workflow) -> None:
+    """`sbom-sign` keeps D1016's variable and adds one clause, and the clause is about the INPUT.
+
+    Written as "the condition names both" rather than as an equality so that the order of the two
+    clauses is not frozen; what matters is that neither can be dropped. A condition that named
+    only the bootstrap input would publish from an unset repository, and one that named only the
+    variable is the eighty-four-trivy-run version D1037 ruled against.
+    """
+    block = release.job_blocks()["sbom-sign"]
+    conditions = _job_level_conditions(block)
+    assert len(conditions) == 1, conditions
+    assert PUBLISH_GATE in conditions[0], conditions[0]
+    assert "inputs.bootstrap == " in conditions[0], conditions[0]
+
+
+def test_publish_runs_past_a_skipped_sbom_sign_and_still_waits_for_it(release: Workflow) -> None:
+    """Two halves of one property, and dropping either one breaks the bootstrap.
+
+    A job whose `needs` holds a SKIPPED job is skipped itself unless its own condition calls a
+    status function, so without `success()` a bootstrap round would skip `sbom-sign`, skip
+    `publish` behind it, and claim no name at all. And `needs` must still NAME `sbom-sign`, or a
+    full release would race the job it is gated on instead of waiting for it.
+    """
+    block = release.job_blocks()["publish"]
+    conditions = _job_level_conditions(block)
+    assert len(conditions) == 1, conditions
+    assert conditions[0].startswith("if: success()"), conditions[0]
+    assert PUBLISH_GATE in conditions[0], conditions[0]
+    needs = [line.strip() for line in block if line.strip().startswith("needs:")]
+    assert needs == ["needs: [build, provenance, sbom-sign]"], needs
+
+
+def test_a_full_release_cannot_publish_without_the_sbom_job(release: Workflow) -> None:
+    """D1037's GUARD, and the reason the condition above is allowed to be one line.
+
+    `inputs.bootstrap` is null on a tag push, so that condition rests on GitHub casting null and
+    the empty string alike, and the way it would fail is a tag push QUIETLY publishing with the
+    gate off. This is the assertion that cannot be lost that way: it reads the result `sbom-sign`
+    actually reported, on the runner that is about to upload, and refuses a run that named no
+    bootstrap distribution and did not get a success.
+
+    It also has to come BEFORE the download, or section 7.4's five-day artefact window is spent
+    proving something the step was going to refuse.
+    """
+    block = release.job_blocks()["publish"]
+    guards = [i for i, line in enumerate(block) if "a bootstrap round need not" in line]
+    assert len(guards) == 1, "the guard step is gone or was renamed"
+    downloads = [i for i, line in enumerate(block) if "actions/download-artifact" in line]
+    assert downloads, "publish downloads dist/"
+    assert guards[0] < min(downloads), "the guard runs after the download it should precede"
+
+    body = release.step_run_bodies("publish")[
+        "a release publishes with the six signed SBOMs; a bootstrap round need not"
+    ]
+    assert 'if [ -n "$BOOTSTRAP" ]' in body, "the waived arm asks whether a round was named"
+    assert 'if [ "$SBOM_RESULT" != "success" ]' in body, "the refused arm reads the real result"
+    assert "exit 1" in body, "section 6.8: the guard has to be able to fail"
+    assert "needs['sbom-sign'].result" in "".join(block), (
+        "the result is read from the needs context, not inferred from the event"
+    )
+
+
+def test_the_sbom_waiver_is_reported_in_both_arms_and_never_silent(release: Workflow) -> None:
+    """Section 6.8 again, in the form D1035 used for `check_sbom.py`'s two floor arms: a check
+    that waives something says so, with the number or the name it waived on.
+
+    A bootstrap round that printed nothing would leave the step summary of fourteen publishing
+    runs unable to answer which rule was relaxed and on whose authority, which is the state the
+    SBOM step's own "NOT WRITTEN, AND NAMED SO IT IS NOT MISTAKEN FOR DONE" exists to avoid.
+    """
+    body = release.step_run_bodies("publish")[
+        "a release publishes with the six signed SBOMs; a bootstrap round need not"
+    ]
+    assert body.count("GITHUB_STEP_SUMMARY") == 3, "waived, refused and passed each say so"
+    assert body.count("$SBOM_RESULT") >= 3, "the reported result is printed, not just tested"
+    assert "D1037" in body, "the waiver names the ruling that granted it"
