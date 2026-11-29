@@ -65,14 +65,31 @@
 #
 # WHAT A v* TAG DOES AT v1.0 (D1016, a user ruling of 2026-10-29). v1.0 is a GitHub release and
 # publishes nothing to PyPI, so the publish half is GATED OFF rather than left to fail: `sbom-sign`
-# and `publish` carry `if: vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'`, an unset repository variable,
-# so a tag runs tag-guard -> ci -> build -> provenance and stops. Those four are the ones that
-# work, and the GitHub release is cut from their artefacts: 28 reproducible files from `build` and
-# `provenance.intoto.jsonl` from the SLSA generator, which is what docs/verify.md's RECIPE 2
-# verifies -- and recipe 2 alone. Recipe 1 is not satisfied by this (D1027): `gh attestation
-# verify` reads GitHub's attestation store, and the only step that writes it is
-# `actions/attest-build-provenance`, which sits in the gated-off `publish` job below. So a v1.0 tag
-# has SLSA provenance and NO GitHub build attestation, and those are not substitutes.
+# and `publish` carry `if: vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'`, a REPOSITORY SETTING, and
+# while it is unset a tag runs tag-guard -> ci -> build -> provenance and stops. Those four are
+# the ones that work, and the GitHub release is cut from their artefacts: 28 reproducible files
+# from `build` and `provenance.intoto.jsonl` from the SLSA generator, which is what
+# docs/verify.md's RECIPE 2 verifies -- and recipe 2 alone. Recipe 1 is not satisfied by this
+# (D1027): `gh attestation verify` reads GitHub's attestation store, and the only step that writes
+# it is `actions/attest-build-provenance`, which sits in the gated-off `publish` job below. So a
+# v1.0 tag has SLSA provenance and NO GitHub build attestation, and those are not substitutes.
+#
+# AND IT IS NO LONGER UNSET (D1038). Read off the repository on 2026-11-29: the variable holds
+# `true`, and the `release` environment exists with required reviewers and prevent-self-review on.
+# The 2026-11-04 release run had `sbom-sign` and `publish` both skipped, so it was turned on after
+# that. WHAT THE OLD HEADER CLAIMED WAS A VALUE, and a value is the one thing a file cannot check
+# about a repository setting -- so the claim had been false for an unknown number of days and
+# nothing could have caught it, which is D1007's and D1009's failure in a header rather than in a
+# gap text. Nothing here claims one any more; the sentence above says what each value MEANS and a
+# reader who needs the current one reads the repository.
+#
+# WHAT CHANGED IN FACT, because the paragraph above now describes a state the repository has left:
+# a `v*` tag REACHES `sbom-sign`, whose SBOM step is unwritten and exits 1, so the run ends RED
+# rather than green and short. `publish` is skipped behind it by its own `success()`. The four jobs
+# above and the artefacts they produce are unaffected, so the GitHub release is cut exactly as
+# described -- and a BOOTSTRAP ROUND is unaffected too, because D1037 skips `sbom-sign` for one.
+# A red release run on a tag is the honest report: section 7.3 rule 4 is not written, and a full
+# release genuinely cannot complete.
 #
 # TWO CONSEQUENCES WORTH STATING. First, the `release` environment is NO LONGER NEEDED FOR v1.0:
 # an environment is per-job and `publish` is the only job that declares one, so a skipped `publish`
@@ -80,6 +97,22 @@
 # push starting a publish run with zero environments configured and therefore no pause. Second,
 # turning the variable on is a repository SETTING and not an edit here, so W10.9 landing is the
 # event that flips it, and until then the two jobs are skipped in the open rather than absent.
+#
+# WHICH RUNS MUST CARRY THE SIX SIGNED SBOMs (D1037, a user ruling of 2026-11-29). A FULL RELEASE
+# must; a BOOTSTRAP ROUND must not. The fourteen PyPI names are claimed one at a time (D1034,
+# D1036), so gating every round on section 7.3 rule 4 would regenerate six identical SBOMs
+# fourteen times over a tree that does not move between rounds -- eighty-four trivy runs to claim
+# fourteen names -- and would put fourteen independent flake opportunities in front of an upload
+# whose filenames are immutable, which section 7.7 calls the one state with no clean recovery.
+# What a round claims is a NAME. The artefacts it uploads are the artefacts the first full release
+# republishes with the SBOMs attached, so the relaxation buys the names and defers nothing else.
+#
+# THE RELAXATION IS SCOPED BY A STEP, NOT BY AN EXPRESSION. `sbom-sign` carries
+# `inputs.bootstrap == ''`, which on a tag push rests on GitHub casting a null input and '' alike
+# to 0. That is documented, but its failure direction is a tag push QUIETLY losing the gate, and
+# section 6.8 refuses a check that can stop being one. So `publish`'s first real step asserts the
+# property instead: a run with no bootstrap input whose `sbom-sign` did not succeed exits 1 before
+# it downloads anything. The expression is the optimisation; the step is the guard.
 
 name: release
 
@@ -328,8 +361,21 @@ jobs:
   # ==========================================================================================
   sbom-sign:
     name: "sbom-sign (sign and verify in one job)"
-    #  D1016: skipped until W10.9 lands and the repository variable is set. See the header.
-    if: vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'
+    #  D1016: skipped while the repository variable is unset. D1038: on 2026-11-29 it holds
+    #  `true`, so what skips this job is now the second clause below, and what FAILS it on a full
+    #  release is its own unwritten SBOM step. See the header.
+    #
+    #  D1037 adds the second clause, and it is the ONLY relaxation of section 7.3 rule 4 anywhere
+    #  in this file: a bootstrap round skips the SBOM gate, a release does not. A round claims one
+    #  of section 7.1's fourteen names and uploads the same two files a full release uploads, so
+    #  what the waiver defers is the SBOM, not the artefact. The header gives the arithmetic.
+    #
+    #  THIS LINE IS NOT THE GUARD. `inputs.bootstrap` is null on a tag push, so the comparison
+    #  rests on GitHub casting null and '' alike to 0, and the way that would fail is a tag push
+    #  silently publishing with the gate off. The guard is the first step of `publish`, which
+    #  refuses exactly that run. Deleting this clause costs eighty-four trivy runs; deleting that
+    #  step costs the rule.
+    if: vars.OMNIWEAVE_RELEASE_PUBLISH == 'true' && inputs.bootstrap == ''
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -414,7 +460,16 @@ jobs:
     #  D1016: v1.0 publishes nothing to PyPI. `needs: [sbom-sign]` would skip this job anyway
     #  once that one is skipped; the condition is repeated here because a reader checking whether
     #  this repository can publish should find the answer on the publish job itself.
-    if: vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'
+    #
+    #  D1037 adds `success()`, which is load-bearing rather than decorative. A job whose `needs`
+    #  holds a SKIPPED job is itself skipped, unless its own condition calls a status function --
+    #  so without this a bootstrap round would skip `sbom-sign`, then skip `publish`, and the
+    #  bootstrap would claim no names at all. `success()` is chosen over `always()` and over
+    #  `!cancelled()` for its failure direction: if it turns out to treat a skipped dependency as
+    #  a failure, a bootstrap round is SKIPPED and visibly does nothing, which is recoverable,
+    #  rather than publishing with the gate off, which is not. `needs` is deliberately unchanged,
+    #  so a full release still WAITS for `sbom-sign` and the step below refuses one that failed.
+    if: success() && vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'
     needs: [build, provenance, sbom-sign]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -428,6 +483,40 @@ jobs:
       - uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2  # v2
         with:
           egress-policy: audit
+      - name: "a release publishes with the six signed SBOMs; a bootstrap round need not"
+        # D1037's GUARD, and the reason the condition on `sbom-sign` is allowed to be one line.
+        # Section 7.3 rule 4 is waived for the fourteen name-claiming rounds and for nothing else,
+        # and that is asserted HERE rather than entrusted to an expression, because this runs on
+        # the runner that is about to upload and can read what actually happened.
+        #
+        # Three reachable states. A bootstrap round: the input is set, D1037 waives the rule, and
+        # the reported result is printed rather than swallowed. A full release whose `sbom-sign`
+        # succeeded: nothing to say. A full release whose `sbom-sign` did NOT succeed -- the state
+        # the one-line condition would produce if GitHub stopped casting a null input to '' -- and
+        # that one exits 1 before the download, which is the whole point of the step.
+        env:
+          BOOTSTRAP: ${{ inputs.bootstrap }}
+          SBOM_RESULT: ${{ needs['sbom-sign'].result }}
+        run: |
+          if [ -n "$BOOTSTRAP" ]
+          then
+            echo "bootstrap round for $BOOTSTRAP: section 7.3 rule 4's SBOM gate is waived for" \
+              "this round by D1037; sbom-sign reported '$SBOM_RESULT'" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$SBOM_RESULT" != "success" ]
+          then
+            echo "release FAILED: this run names no bootstrap distribution, so it is a full" \
+              "release, and sbom-sign reported '$SBOM_RESULT' rather than 'success'. D1037" \
+              "waives section 7.3 rule 4 for a named bootstrap round and for nothing else;" \
+              "publishing fourteen distributions with no signed SBOM is not a state this" \
+              "workflow may reach." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "full release: sbom-sign succeeded, so the six SBOMs are signed and verified" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         # Elided by section 7.3's shape and required by it: this download is what section 7.4 is
         # about. Past the five-day window it fails, the run is dead, and approving late produces a

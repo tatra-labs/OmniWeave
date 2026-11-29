@@ -153,11 +153,19 @@ whoever runs the checklist to discover:
 
 - **Recipe 2 is the only one of the four that applies at v1.0.** By a user ruling of
   2026-10-29 the publish half of `release.yml` is gated off — `sbom-sign` and `publish` carry
-  `if: vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'`, an unset repository variable — because
+  `if: vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'`, a repository setting — because
   [the roadmap](plan/16-roadmap.md)'s W10.9, release engineering, is the item that turns that job's
   marked steps into commands and it is not built. So a `v*` tag runs tag-guard, ci, build and
   provenance, and the GitHub release is cut from those artefacts: the 28 reproducible files and
   `provenance.intoto.jsonl`. That is recipe 2's input, and recipe 2's alone.
+
+  **The variable is now set, and this bullet used to call it unset.** Read off the repository on
+  2026-11-29 it holds `true`, which does not change what a tag produces but does change how the
+  run looks: the tag now reaches `sbom-sign`, whose SBOM step is unwritten and exits 1, so the
+  release run ends red and `publish` is skipped behind it. The 28 reproducible files and
+  `provenance.intoto.jsonl` are produced exactly as listed above, so recipe 2 is unaffected. If
+  you are verifying a download and the run that produced it shows a failure, that failure is
+  `sbom-sign` and it is the reason recipes 3 and 4 have nothing for you yet.
 
   **Recipe 1 is the one this section used to get wrong.** `gh attestation verify` reads GitHub's
   own attestation store, and what writes that store is the `actions/attest-build-provenance` step,

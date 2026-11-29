@@ -58,7 +58,13 @@ def test_the_publish_half_is_gated_off_and_needs_no_environment() -> None:
     #  Over the LINES that are the key, not a substring search: the file's own header quotes the
     #  condition in prose, so `f"if: {gate}" in workflow` passes on a workflow where both real
     #  `if:` keys have been deleted -- which is what the mutation proved before this was fixed.
-    gated = [one for one in workflow.splitlines() if one.strip() == f"if: {gate}"]
+    #
+    #  D1037 loosened the equality to "a line that IS an `if:` key and names the gate", because
+    #  both conditions grew a second clause: `inputs.bootstrap == ''` on sbom-sign, so a bootstrap
+    #  round skips section 7.3 rule 4, and `success()` on publish, so a skipped sbom-sign does not
+    #  skip the publish with it. The mutation property is the part that mattered and it survives --
+    #  the header's mention is a comment and does not start with `if:`.
+    gated = [one for one in workflow.splitlines() if one.strip().startswith("if:") and gate in one]
     assert len(gated) == 2, (
         f"release.yml gates {len(gated)} job(s) on the publish variable, not the two D1016 names"
     )
