@@ -916,7 +916,12 @@ def test_cosign_is_pinned_to_the_version_that_signs_and_verifies(release: Workfl
 
 
 PUBLISH_GATE = "vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'"
-"""D1016's condition. The publish half of `release.yml` is skipped until W10.9 lands."""
+"""D1016's condition, carried by `sbom-sign` and `publish` and by no other job.
+
+D1038: the variable it names holds `true` as of 2026-11-29, so the condition no longer skips
+either job. What skips `sbom-sign` is D1037's bootstrap clause; what fails it on a full release
+is its own unwritten SBOM step.
+"""
 
 PUBLISH_SIDE = ("sbom-sign", "publish")
 """The two jobs the ruling gates off. Every other job in the file runs on a `v*` tag."""
@@ -2221,3 +2226,28 @@ def test_the_sbom_waiver_is_reported_in_both_arms_and_never_silent(release: Work
     assert body.count("GITHUB_STEP_SUMMARY") == 3, "waived, refused and passed each say so"
     assert body.count("$SBOM_RESULT") >= 3, "the reported result is printed, not just tested"
     assert "D1037" in body, "the waiver names the ruling that granted it"
+
+
+def test_nothing_in_this_file_claims_a_value_for_the_publish_variable(release: Workflow) -> None:
+    """D1038, and the only kind of instrument this failure admits.
+
+    The header called `OMNIWEAVE_RELEASE_PUBLISH` "an unset repository variable". On 2026-11-29 it
+    was read off the repository holding `true`, and the 2026-11-04 release run had both gated jobs
+    skipped -- so the claim had been false for an unknown number of days with nothing able to
+    catch it, because a VALUE is the one thing a file cannot check about a repository setting.
+
+    So the fix is not a better claim. The standing claim goes and a DATED READING replaces it,
+    which cannot go stale: it says what was true on a day rather than what is true now. This holds
+    both halves -- the stale sentence stays gone, and the reading keeps its date.
+    """
+    assert "an unset repository variable" not in release.text, (
+        "the standing claim is back; a file cannot check a repository setting's value"
+    )
+    assert "Read off the repository on 2026-11-29" in release.text, (
+        "the dated reading is what replaced it, and the date is the part that makes it hold"
+    )
+    #  And the sentence that survives has to still tell a reader what the two values MEAN, or
+    #  removing the claim would have cost them the explanation along with it.
+    assert "while it is unset a tag runs tag-guard -> ci -> build -> provenance and stops" in (
+        release.text
+    )
