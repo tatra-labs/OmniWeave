@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omniweave-target-deck"
-version = "1.0.1"                     # == RELEASE. G5.
+version = "1.0.2"                     # == RELEASE. G5.
 description = "compile.deck.native — a card at implemented = false and a driver that refuses with its reason."
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY.md", "LICENSES/*"]

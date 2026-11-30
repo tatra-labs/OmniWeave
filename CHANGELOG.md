@@ -1,3 +1,45 @@
+# 1.0.2 - 2026-11-30
+
+**1.0.1 could not run the bootstrap it was cut for.** Its `publish` job carried a condition that
+skips the job whenever `sbom-sign` is skipped -- which is precisely what a bootstrap round makes
+happen -- so the first round completed green and claimed no name. Nothing in the library changed
+in 1.0.1 and nothing changed here either. This is the tag the bootstrap actually runs against.
+
+## Why 1.0.2 and not a re-run of v1.0.1
+
+A `workflow_dispatch` uses the workflow definition from the **selected ref**, so the fix cannot
+reach `v1.0.1`: that tag's tree keeps the broken condition permanently. Re-creating a pushed tag
+is what the release checklist refuses, and it is how the SLSA provenance of an existing release
+gets orphaned. So the bootstrap moves to the next tag, for the same reason it moved off 1.0.0.
+
+This is that property charging twice. The lesson recorded with it is that a release tag cut to
+carry a dispatch trigger **cannot be verified before it is cut** -- only a round run against it
+can verify it -- so the first round should always name a distribution whose publisher is already
+registered and whose loss costs nothing.
+
+## What changed
+
+- **`publish` no longer skips when `sbom-sign` is skipped.** GitHub's `success()` is false when a
+  job named in `needs` was *skipped*, not only when one failed. The condition now calls
+  `!cancelled()` and names `build` and `provenance` by result, and admits a skipped `sbom-sign`
+  only on a round that named a bootstrap distribution. `needs` is unchanged, so a full release
+  still waits for the SBOM job, and the guard step that refuses to publish a full release without
+  it is unchanged and is still the real assertion.
+- **A condition with no status function is a trap, and there is now a test for it.** An `if:`
+  holding none of GitHub's four status functions has `success()` silently ANDed onto it, so
+  rewriting this condition as a plain list of `needs.<job>.result` tests would restore the bug in
+  a form that reads as a fix. One test holds that property; nothing else in the repository could.
+- **Three test readers learned to fold a block scalar.** The new condition does not fit on one
+  line, and three places assumed a job's `if:` was one line -- including the two that count which
+  jobs are gated on the publish variable.
+
+## What is still not published
+
+No distribution has reached PyPI. The fourteen names remain unclaimed; `omniweave-ports`' pending
+publisher is registered and was not consumed by the failed round, because no OIDC exchange took
+place. The six signed SBOMs that a full release owes are still unwritten, and `sbom-sign` still
+exits 1 saying so, which is why a `v*` tag push ends red while a bootstrap round does not.
+
 # 1.0.1 - 2026-11-29
 
 **The first version on PyPI, and the only reason this release exists.** 1.0.0 is the first

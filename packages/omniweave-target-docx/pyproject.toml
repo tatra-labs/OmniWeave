@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omniweave-target-docx"
-version = "1.0.1"                     # == RELEASE. G5.
+version = "1.0.2"                     # == RELEASE. G5.
 description = "compile.docx.native and parse.docx.native, owflow/1."
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY.md", "LICENSES/*"]
