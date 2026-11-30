@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omniweave-target-pptx"
-version = "1.0.1"                     # == RELEASE. G5.
+version = "1.0.2"                     # == RELEASE. G5.
 description = "compile.pptx.native and parse.pptx.native, owsvg/1."
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY.md", "LICENSES/*"]
