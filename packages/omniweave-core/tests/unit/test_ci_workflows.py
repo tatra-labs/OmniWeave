@@ -599,6 +599,71 @@ def test_both_files_start_from_no_permissions(ci: Workflow, release: Workflow) -
         assert "permissions: {}" in workflow.code_lines(), workflow.name
 
 
+def _job_permissions(block: tuple[str, ...]) -> dict[str, str]:
+    """A job's own `permissions:` mapping, scope -> level.
+
+    Block style only, which is the style both files are written in. A flow mapping on the key line
+    is the shape this cannot see, and it would read as "no scopes at all"; the test below asserts
+    an exact non-empty mapping, so that shape fails rather than passing quietly.
+    """
+    try:
+        start = next(i for i, line in enumerate(block) if line == "    permissions:")
+    except StopIteration:
+        return {}
+    found: dict[str, str] = {}
+    for line in block[start + 1 :]:
+        if not line.strip():
+            break
+        if Workflow.is_comment(line):
+            continue
+        if len(line) - len(line.lstrip()) <= 4:
+            break
+        scope, _, level = line.strip().partition(": ")
+        found[scope] = level
+    return found
+
+
+ATTESTATION_SCOPES = {"id-token": "write", "attestations": "write", "contents": "read"}
+
+
+def test_the_publish_job_can_persist_the_attestation_it_creates(release: Workflow) -> None:
+    """D1040, and it is the same class of defect as D1039 one step further along.
+
+    A `permissions:` block that names ANY scope leaves every scope it does not name at `none`.
+    `publish` named `id-token: write` alone, and `actions/attest-build-provenance` POSTs its
+    statement to /repos/{owner}/{repo}/attestations. MEASURED ON run 46465008875, the first round
+    in which `publish` ran at all: that step exited "Failed to persist attestation: Resource not
+    accessible by integration", a 403 on that endpoint, with the four uploads skipped behind it.
+
+    THIS TEST IS A REGISTER, NOT A DERIVATION, and that is the honest description. What scopes a
+    pinned third-party action needs is a property of the action, so no reading of this repository
+    can produce the right answer; these three are the three every example in GitHub's
+    artifact-attestation documentation carries, checked once, by hand, against that documentation.
+    What the test defends is that the set does not silently shrink again, which is what happened.
+
+    The equality is exact in both directions on purpose. A missing scope is run 46465008875. An
+    extra one is section 7.3's least-privilege rule going quietly: the shape of this defect was a
+    block nobody re-read, and a block that may grow is a block nobody re-reads.
+    """
+    block = release.job_blocks()["publish"]
+    found = _job_permissions(block)
+    assert found == ATTESTATION_SCOPES, found
+    assert any("attest-build-provenance" in line for line in block), (
+        "the three scopes above are justified by the attest step; if that step is gone the scopes "
+        "are surplus and section 7.3's least-privilege rule says to drop them with it"
+    )
+    elsewhere = sorted(
+        job
+        for job, body in release.job_blocks().items()
+        if job != "publish" and "attestations" in _job_permissions(body)
+    )
+    assert elsewhere == [], (
+        f"only publish may persist an attestation; {elsewhere} also asks for the scope. The "
+        "provenance job attaches SLSA provenance through the pinned generator, which uses "
+        "id-token and contents and not this endpoint."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Section 6.2 -- the job graph, and the register's closed job vocabulary
 # ---------------------------------------------------------------------------

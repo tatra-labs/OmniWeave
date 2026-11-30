@@ -2,14 +2,23 @@
 
 Every case here is decided before a process is spawned, so the tier is T1. What a child says over
 `omniweave-target/1` is `tests/conform/test_toolchain_process.py`'s, which spawns node.
+
+D1041 adds the reap half, which belongs here for the same reason: `_kill_group` is given a stand-in
+for the child rather than a child, so the one thing it is asked about -- what it does when the
+kernel refuses the signal -- is decided without spawning anything. The case it was written for was
+found by a conform test on macOS, where it could only be found by accident.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import os
+import signal
+import sys
 import tarfile
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from omniweave_core import toolchain
@@ -17,6 +26,7 @@ from omniweave_core.clock import SystemClock
 from omniweave_core.errors import CapabilityMissing, TargetError
 from omniweave_core.toolchain import (
     ENV_ALLOWLIST,
+    GRACE_NS,
     ToolchainContext,
     ToolchainSpec,
     install_dir,
@@ -232,3 +242,93 @@ def test_an_unknown_verb_is_refused(tmp_path: Path) -> None:
 
 def test_the_allowlist_names_the_os_and_the_temp_directory_only() -> None:
     assert ENV_ALLOWLIST == ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR")
+
+
+# ==================================================================================================
+# D1041: the reap must not be able to lose the failure that called it. `_kill_group` is the POSIX
+# half of ruling 7 and does not exist on win32, where a job object does the same work, so these two
+# skip there and the Linux and macOS cells are what run them.
+# ==================================================================================================
+
+#  TID251 bans `import subprocess` outside S2/S4, and this needs one class from it to drive the
+#  grace-window arm. Reaching it through the module under test is not a dodge: `toolchain` is one of
+#  the two modules the ban names, and the exception this raises is then literally the one its own
+#  `proc.wait()` would raise.
+TimeoutExpired = toolchain.subprocess.TimeoutExpired
+
+REFUSALS = (
+    pytest.param(PermissionError(1, "Operation not permitted"), id="EPERM"),
+    pytest.param(ProcessLookupError(3, "No such process"), id="ESRCH"),
+)
+
+
+class _Exited:
+    """A `Popen` whose child is already gone, recording the wait instead of performing one."""
+
+    pid = 424_242
+
+    def __init__(self) -> None:
+        self.waited: list[float | None] = []
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.waited.append(timeout)
+        return 64
+
+
+class _Stubborn(_Exited):
+    """A `Popen` whose child outlives the grace window, so the SIGKILL arm is reached."""
+
+    pid = 424_243
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.waited.append(timeout)
+        raise TimeoutExpired(cmd="node", timeout=timeout or 0.0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="win32 reaps through a job object, not a group")
+@pytest.mark.parametrize("refusal", REFUSALS)
+def test_a_group_signal_the_kernel_refuses_still_reaps_the_child(
+    refusal: OSError, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D1041. The EPERM arm is the one run 46399910486 measured; ESRCH is the behaviour it joins.
+
+    What this asserts is not that the refusal is ignored but that the reap CONTINUES past it: the
+    `wait()` after the signal is the call that collects the child, and skipping it is what left
+    four `Popen` objects to be collected by the garbage collector and turned into unraisable
+    warnings in a different package's test an hour of CI later.
+    """
+    sent: list[int] = []
+
+    def _refuse(_pgid: int, sig: int) -> None:
+        sent.append(sig)
+        raise refusal
+
+    monkeypatch.setattr(os, "killpg", _refuse)
+    proc = _Exited()
+    toolchain._kill_group(cast("Any", proc))
+    assert sent == [signal.SIGTERM], sent
+    assert proc.waited == [GRACE_NS / 1e9], (
+        "the refusal must not skip the wait that collects the child"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="win32 reaps through a job object, not a group")
+@pytest.mark.parametrize("refusal", REFUSALS)
+def test_the_sigkill_arm_survives_a_refused_group_signal_too(
+    refusal: OSError, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both suppressions, not just the first. A child that outlives the grace window reaches the
+    second `killpg`, and a refusal there would propagate out of a reap that had already decided
+    this child was not going to exit on its own -- the one moment the caller least wants a new
+    exception standing in for the old one.
+    """
+    sent: list[int] = []
+
+    def _refuse(_pgid: int, sig: int) -> None:
+        sent.append(sig)
+        raise refusal
+
+    monkeypatch.setattr(os, "killpg", _refuse)
+    proc = _Stubborn()
+    toolchain._kill_group(cast("Any", proc))
+    assert sent == [signal.SIGTERM, signal.SIGKILL], sent

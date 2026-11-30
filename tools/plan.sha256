@@ -21,7 +21,7 @@
 # -- are not pinned. They are named one by one, with a reason each, in tools/plan_lint.py's
 # `WRITABLE_NOTES`. A file under `_plan/` in neither this manifest nor that allow-list FAILS.
 #
-# blessed-because: D1039 records that success() is false on a skipped dependency, which skipped the first bootstrap round, and that the replacement condition must keep a status function
+# blessed-because: D1040 corrects section 7.3's printed publish permissions and records why the first round that ran published nothing; D1041 records that a refused group signal must not replace the child's own failure
 
 version  1
 charter-frozen  997f686b26f72878f5b68937371847e370e6a88aab190beba64e48dd07db6308  _notes/charter.md  region=1-8686  heading=8687
@@ -34,12 +34,12 @@ documents-frozen  07a3ca86fdd4aca98fdddd42a02a163404e9468669e7de1ad5a6277fcfefbd
 documents-frozen  7c4c7946cad37746e602ef662e72d6a75ee43cc6b9367173c906cddc6d9f763e  06-structure-extraction.md
 documents-frozen  25666745a9572e7eadf017b6988a2216744cc3eca5a3f572d45da8f1b8c3e161  07-store-and-retrieval.md
 documents-frozen  4c02f71d665332330bf423ac063a1678887ae6f3004d01d7b799e9991f414df3  08-runtime.md
-documents-frozen  e3d9414cd24b29681c2da184fffa9c3fbc33e4d066f831fe9d8113b159e0ab08  09-generation.md
+documents-frozen  5d3a84acd5b90572096c66f45c7e403ea6b602bd9ec22d160ada8e5bba7b99df  09-generation.md
 documents-frozen  7045e57d63450411e13e7d0bac60aaed64db257c224ced3682c667ee1ff39b34  10-interfaces.md
-documents-frozen  1f8d381db84b72836c8869f4d5e04fb45ce4bf8cdbdf307faa65732c6dabd615  11-repo-layout.md
+documents-frozen  e1afc1586bf623b8b1ed24ec5ba5a2ee661a0d324bd1f933b60b56ed6dadab4b  11-repo-layout.md
 documents-frozen  2fe653d5ac8031388b9a25e2d7464c4921e22b0aa78e2f4dabb531186219c6a5  12-performance.md
 documents-frozen  c4661932385ebf96059690d11c115f114b94c58c27b54b0f3562f77cafd1b3f8  13-quality.md
-documents-frozen  78a3474b788625971c7a7fed610ef3c6518e9330bfd87e8411fbc744666b43d1  14-security.md
+documents-frozen  be9b4fbe38bee1d68cd3064b7ac7ca23205153914dc71a81b77e848c6a2c5262  14-security.md
 documents-frozen  2cddc08dab8833611e0180e474ea2106c43dfbdb57e710b3578ffcaef764614f  15-observability.md
 documents-frozen  d88d138230676efd9a56e0636cf6c08c1228e6cec2b0435dc9e2e14cb074404d  16-roadmap.md
 documents-frozen  df4d16ec9e95851ee78fec9cf1fee599488fef474c9f1ee90d9da73bdca32405  17-risks.md

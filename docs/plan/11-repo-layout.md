@@ -1962,7 +1962,7 @@ jobs:
   publish:
     needs: [build, provenance, sbom-sign]
     environment: release                 # THE APPROVAL PAUSE, and it cannot move github.sha
-    permissions: { id-token: write }     # PyPI Trusted Publishing, OIDC. No API token.
+    permissions: { id-token: write, attestations: write, contents: read }  # OIDC, no token
     steps:
       - uses: actions/attest-build-provenance@<40-hex>
         with: { subject-path: 'dist/*' }

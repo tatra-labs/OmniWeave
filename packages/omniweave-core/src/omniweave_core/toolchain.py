@@ -1029,11 +1029,39 @@ class _Child:
 if sys.platform != "win32":  # pragma: no cover -- POSIX
 
     def _kill_group(proc: subprocess.Popen[bytes]) -> None:
-        """Ruling 7's POSIX half: SIGTERM to the group, SIGKILL at +5 s."""
-        with contextlib.suppress(ProcessLookupError):
+        """Ruling 7's POSIX half: SIGTERM to the group, SIGKILL at +5 s.
+
+        D1041 suppresses `PermissionError` beside `ProcessLookupError` on both signals, and the
+        argument that this is safe rather than merely quiet is about pids. `reap()` calls this only
+        when `poll()` returned None, and `poll()` is the thing that would have collected the child,
+        so the child here is always still unwaited-for and its pid is therefore still ours: a pid
+        is not recycled while a zombie holds it. An EPERM from `killpg` consequently cannot be some
+        unrelated process's group that has been handed our number. What it is, on Darwin, is a
+        group whose leader exited in the window between that `poll()` and this call, leaving
+        nothing in it to signal.
+
+        MEASURED ON the macos-latest py3.14 cell of run 46399910486, 2026-11-30. The child in
+        `test_a_child_whose_own_runtime_is_missing_exits_64` exits before its ready frame, which is
+        the whole point of that test, and `killpg` raised EPERM. That exception propagated out of
+        `reap()` and REPLACED the `CapabilityMissing("exited 64")` the caller was in the middle of
+        raising, so the test read as a permissions error on a diagnosis that was already correct. A
+        cleanup path able to lose the error that sent us into it is worse than one that cleans up
+        nothing.
+
+        It cost the `proc.wait()` below as well, which is the second failure in that cell and the
+        reason it appeared in another package: four `Popen` objects were never waited for, were
+        collected later in the session, and `Popen.__del__` turned them into the unraisable
+        warnings that failed `test_loaded_documents_are_retrievable_and_citable`. Suppressing the
+        refusal rather than raising it is what lets the reap finish.
+
+        The unbounded `proc.wait()` in `reap()` is not a hang risk behind this. A refused signal
+        here means the leader is already a zombie, so that wait returns at once; a group of ours
+        with a live member and the same uid and session is not a signal Darwin refuses.
+        """
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGTERM)
         try:
             proc.wait(timeout=GRACE_NS / 1e9)
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(ProcessLookupError):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(proc.pid, signal.SIGKILL)
