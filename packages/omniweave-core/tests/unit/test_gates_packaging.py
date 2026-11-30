@@ -69,6 +69,19 @@ def _load(name: str) -> ModuleType:
 cv = _load("check_versions")
 gw = _load("gate_weights")
 
+BOUND: Final[str] = cv.bound(RELEASE)
+"""The `~=` bound the derived sites carry, which is NOT `RELEASE`.
+
+Section 4.2 row 5: the thirteen sibling bounds are `<MAJOR>.<MINOR>.0`, because `~= 1.0.0` already
+expands to `>= 1.0.0, == 1.0.*` and so covers a whole MINOR series. A PATCH release must therefore
+leave every bound where it is, and `check_versions.py --set` does exactly that.
+
+Twelve anchors in this file were written as `f"... ~= {RELEASE}"` and passed for two releases,
+because `0.1.0` and `1.0.0` both have a zero patch component. 1.0.1 is the first release where the
+two numbers differ, and all twelve looked for a bound the tool is right not to have written. Read
+from `cv.bound` rather than derived here, so there is one definition of the rule.
+"""
+
 DISTS = tuple(
     sorted(p.parent.name for p in REPO.glob("packages/*/pyproject.toml") if not cv.is_attachment(p))
 )
@@ -368,7 +381,7 @@ def test_the_git_tag_is_asserted_and_never_written(complete: Path) -> None:
         ),
         (
             "omniweave-serve",
-            f'"omniweave-core ~= {RELEASE}"',
+            f'"omniweave-core ~= {BOUND}"',
             '"omniweave-core ~= 0.2.0"',
             "omniweave-core ~=",
         ),
@@ -378,7 +391,7 @@ def test_the_git_tag_is_asserted_and_never_written(complete: Path) -> None:
             '"omniweave-ports >=2,<3"',
             "the omniweave-ports floor",
         ),
-        ("omniweave", f'"omniweave-office ~= {RELEASE}",', "", "omniweave-office ~="),
+        ("omniweave", f'"omniweave-office ~= {BOUND}",', "", "omniweave-office ~="),
         ("omniweave-ports", 'version = "1.0.0"', 'version = "0.1.0"', "[project] version"),
     ],
 )
@@ -395,24 +408,24 @@ def test_one_wrong_site_is_one_named_finding(
     ("old", "new", "expect"),
     [
         (
-            f'vision = ["omniweave-vision ~= {RELEASE}"]',
-            f'all = ["omniweave-vision ~= {RELEASE}"]',
+            f'vision = ["omniweave-vision ~= {BOUND}"]',
+            f'all = ["omniweave-vision ~= {BOUND}"]',
             "[all]",
         ),
-        (f'vision = ["omniweave-vision ~= {RELEASE}"]', 'vision = ["torch>=2"]', "[vision]"),
-        (f'vision = ["omniweave-vision ~= {RELEASE}"]', "", "[vision]"),
+        (f'vision = ["omniweave-vision ~= {BOUND}"]', 'vision = ["torch>=2"]', "[vision]"),
+        (f'vision = ["omniweave-vision ~= {BOUND}"]', "", "[vision]"),
         (
-            f'llm = ["omniweave-llm ~= {RELEASE}"]',
-            f'llm = ["omniweave-graph ~= {RELEASE}"]',
+            f'llm = ["omniweave-llm ~= {BOUND}"]',
+            f'llm = ["omniweave-graph ~= {BOUND}"]',
             "injectivity",
         ),
         (
-            f'pdf = ["omniweave-pdf ~= {RELEASE}"]',
-            f'pdf = ["omniweave-pdf ~= {RELEASE}", "pypdfium2"]',
+            f'pdf = ["omniweave-pdf ~= {BOUND}"]',
+            f'pdf = ["omniweave-pdf ~= {BOUND}", "pypdfium2"]',
             "[pdf]",
         ),
         (
-            f'deck = ["omniweave-target-deck ~= {RELEASE}"]',
+            f'deck = ["omniweave-target-deck ~= {BOUND}"]',
             'deck = ["omniweave-target-deck ~= 0.9.0"]',
             "[deck] ~=",
         ),
@@ -430,7 +443,7 @@ def test_the_extras_block_refuses_every_g14_violation(
 
 def test_recommended_losing_a_member_is_a_finding(workspace: Path) -> None:
     path = workspace / "packages" / "omniweave" / "pyproject.toml"
-    _edit(path, f', "omniweave-target-pptx ~= {RELEASE}"]', "]")
+    _edit(path, f', "omniweave-target-pptx ~= {BOUND}"]', "]")
     assert "recommended" in _where(cv.check(workspace))
 
 
