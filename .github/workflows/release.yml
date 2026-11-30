@@ -508,6 +508,30 @@ jobs:
       # fallback, because "a long-lived secret is the thing section 7.1's zero publishing secrets
       # buys".
       id-token: write
+      #  D1040, AND IT IS THE SAME CLASS OF MISTAKE AS D1039. A `permissions:` block that names ANY
+      #  scope leaves every scope it does NOT name at `none`. This block named one, so the job that
+      #  runs `actions/attest-build-provenance` below had no `attestations` scope, and that action
+      #  POSTs its statement to /repos/{owner}/{repo}/attestations.
+      #
+      #  MEASURED ON run 46465008875, a dispatch of v1.0.2 naming omniweave-ports on 2026-11-30 and
+      #  the first round in which `publish` ever ran at all: the attest step exited with "Failed to
+      #  persist attestation: Resource not accessible by integration", which is a 403 on that
+      #  endpoint and nothing subtler. The guard step passed, the download succeeded, and the four
+      #  upload steps were skipped behind the failure, so no name was claimed and the
+      #  omniweave-ports pending publisher survives a second round.
+      #
+      #  WHY THIS WAS NOT CAUGHT BY A TEST. The scopes a step NEEDS are a property of the pinned
+      #  action, not of this file, so no reading of this repository can derive them; what a test can
+      #  do is assert that the block names the three the documentation names, which is what
+      #  `test_the_publish_job_can_persist_the_attestation_it_creates` now does. It is a register of
+      #  a fact checked once against GitHub's documentation, not a derivation.
+      #
+      #  `contents: read` is here because every example in that documentation carries all three
+      #  together. This job checks out nothing, so it may well be surplus. A surplus read scope on a
+      #  job that already downloads the artefacts it is about to publish costs less than the fourth
+      #  tag that finding out the hard way would cost.
+      attestations: write
+      contents: read
     steps:
       - uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2  # v2
         with:

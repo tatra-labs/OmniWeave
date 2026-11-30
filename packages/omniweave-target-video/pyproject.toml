@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omniweave-target-video"
-version = "1.0.2"                     # == RELEASE. G5.
+version = "1.0.3"                     # == RELEASE. G5.
 description = "compile.video.native — implemented = false at release 1."
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY.md", "LICENSES/*"]

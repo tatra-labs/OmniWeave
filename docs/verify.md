@@ -8,7 +8,7 @@ recipe that has stopped working before a user does. It was rehearsed early, at t
 tag and against that tag's own artefacts, which is how the two things the last section records
 were found here rather than by a reader.
 
-Throughout, `RELEASE` is the version without its leading `v` — `1.0.2` for tag `v1.0.2` — and the
+Throughout, `RELEASE` is the version without its leading `v` — `1.0.3` for tag `v1.0.3` — and the
 repository is `tatra-labs/OmniWeave`. Both appear verbatim in each recipe rather than as shell
 variables, because a recipe a reader has to assemble is a recipe a reader gets wrong.
 
@@ -18,7 +18,7 @@ release object yet — the last section says so. The run id is per release, so f
 than copying one out of this document:
 
 ```bash
-run="$(gh run list --repo tatra-labs/OmniWeave --workflow=release.yml --branch v1.0.2 \
+run="$(gh run list --repo tatra-labs/OmniWeave --workflow=release.yml --branch v1.0.3 \
   --json databaseId --jq '.[0].databaseId')"
 gh run download "$run" --repo tatra-labs/OmniWeave --name dist --dir dist
 gh run download "$run" --repo tatra-labs/OmniWeave --name provenance.intoto.jsonl --dir prov
@@ -30,12 +30,12 @@ mistake that reads as a `PermissionError` on the next command. `gh run list --re
 tatra-labs/OmniWeave --workflow release.yml` finds the run for any other tag.
 
 Workflow artefacts expire (§7.4), so once the release page exists its assets are the durable copies
-and both commands become one `gh release download v1.0.2`.
+and both commands become one `gh release download v1.0.3`.
 
 ## 1. A wheel's build provenance
 
 ```bash
-gh attestation verify omniweave_core-1.0.2-py3-none-any.whl --repo tatra-labs/OmniWeave
+gh attestation verify omniweave_core-1.0.3-py3-none-any.whl --repo tatra-labs/OmniWeave
 ```
 
 This is the GitHub build attestation: the wheel was built by a workflow in this repository, at a
@@ -49,9 +49,9 @@ attestations found` — see
 ## 2. The SLSA provenance for the whole release
 
 ```bash
-slsa-verifier verify-artifact omniweave_core-1.0.2-py3-none-any.whl \
+slsa-verifier verify-artifact omniweave_core-1.0.3-py3-none-any.whl \
   --provenance-path provenance.intoto.jsonl \
-  --source-uri github.com/tatra-labs/OmniWeave --source-tag v1.0.2
+  --source-uri github.com/tatra-labs/OmniWeave --source-tag v1.0.3
 ```
 
 `provenance.intoto.jsonl` covers **all 28 release files** as its subjects — fourteen sdists and
@@ -107,7 +107,7 @@ produced yet, for the same reason — see
 ```bash
 python -c "import importlib.resources as r, sys; \
   sys.stdout.write(r.files('omniweave_core.drivers').joinpath('first_party.toml').read_text())" \
-  | python tools/manifest_diff.py first-party-1.0.2.json -
+  | python tools/manifest_diff.py first-party-1.0.3.json -
 ```
 
 [The driver system](plan/04-driver-system.md) §4.2 computes a driver's trust as `first_party` when
