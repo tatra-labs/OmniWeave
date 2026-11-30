@@ -60,8 +60,8 @@ RELEASE: Final[str] = tomllib.loads(
 )["project"]["version"]
 """`RELEASE`, read from the one site that declares it."""
 
-NOT_THE_RELEASE: Final[frozenset[str]] = frozenset({"4.30.1", "2.7.1"})
-"""Versions in these documents that are deliberately NOT `RELEASE`, each with its reason.
+THIRD_PARTY_VERSIONS: Final[frozenset[str]] = frozenset({"4.30.1", "2.7.1"})
+"""Versions of OTHER projects in these documents, each with its reason.
 
 `4.30.1` is `pypdfium2`'s, in `driver-authors.md`'s worked `dependencies = ["pypdfium2>=4.30,
 !=4.30.1"]` -- a third party's yanked patch, which has nothing to do with ours and must not move
@@ -70,7 +70,33 @@ when ours does.
 `2.7.1` is `slsa-verifier`'s own release, in `verify.md`'s recipe 2 install block (D1027). It is
 pinned rather than floating for the reason section 6.7 pins every other tool, and it moves when
 that project releases, not when we do.
+
+These may appear ANYWHERE in the three documents: nothing about our release number should move
+them, so there is no section to confine them to.
 """
+
+PAST_RELEASES: Final[frozenset[str]] = frozenset({"1.0.0"})
+"""OUR versions that a document names as HISTORY rather than as something to type.
+
+`1.0.0` is in `verify.md`'s last section, which records what was actually checked at that tag --
+including `refs/tags/v1.0.0` as a real attestation's `configSource`. Rewriting that to the current
+release would make the document say a run happened that did not, and genericising it would throw
+away the evidence the section exists to present. So it stays.
+
+CONFINED TO THE RECORD SECTION, and that is the whole point of a second set. An exception for our
+own version is how D1022's instrument stops working: at 1.0.2 someone adds 1.0.1 here, at 1.0.3
+someone adds 1.0.2, and within three releases the test that catches a rotted recipe excuses every
+rotted recipe. A past release named anywhere a reader might COPY it is still a defect, so
+`test_a_past_release_is_named_only_where_the_document_records_history` holds the boundary.
+"""
+
+RECORD_HEADING: Final = "## What applies at v1.0, and what is still owed"
+"""Where `verify.md` stops instructing and starts recording. The boundary `PAST_RELEASES` is
+confined to, named once so the test and the document cannot disagree about where it is."""
+
+NOT_THE_RELEASE: Final[frozenset[str]] = THIRD_PARTY_VERSIONS | PAST_RELEASES
+"""Every version in these documents that is deliberately not `RELEASE`. The union is what the
+blanket scan subtracts; the two halves above are what keep it from being a blanket."""
 
 
 @pytest.mark.parametrize("document", [VERIFY, TRIGGER, AUTHORS], ids=lambda one: one.name)
@@ -321,3 +347,38 @@ def test_verify_mds_recipes_name_the_wheel_and_the_tag_this_release_builds() -> 
     assert f"omniweave_core-{RELEASE}-py3-none-any.whl" in text
     assert f"--source-tag v{RELEASE}" in text
     assert f"first-party-{RELEASE}.json" in text
+
+
+def test_a_past_release_is_named_only_where_the_document_records_history() -> None:
+    """The bound on `PAST_RELEASES`, and the reason there are two exception sets.
+
+    `verify.md` names `1.0.0` because its last section records what was checked at that tag, down
+    to a real attestation's `configSource`. That is history and must not move. Everything before
+    that heading is an instruction a reader copies, and a past release there is precisely the
+    rotted recipe D1022's scan exists to catch -- so allowing the version globally would retire the
+    instrument one release after it was built.
+
+    Checked in both directions: no past release before the heading, and every declared one present
+    after it, so an entry that stops being carried is noticed rather than left as cover.
+    """
+    text = VERIFY.read_text(encoding="utf-8")
+    assert text.count(RECORD_HEADING) == 1, "verify.md's record section was renamed or removed"
+    instructions, _, record = text.partition(RECORD_HEADING)
+
+    stale = {one for one in _SEMVER.findall(instructions) if one in PAST_RELEASES}
+    assert not stale, (
+        f"verify.md names the past release(s) {sorted(stale)} in a section a reader copies from, "
+        "before " + RECORD_HEADING
+    )
+    named = {one for one in _SEMVER.findall(record) if one in PAST_RELEASES}
+    assert named == set(PAST_RELEASES), (
+        f"declared but not carried by the record section: {sorted(set(PAST_RELEASES) - named)}"
+    )
+
+
+def test_the_two_exception_sets_are_disjoint_and_neither_holds_this_release() -> None:
+    """A version in both sets would be governed by whichever test ran first, and `RELEASE` in
+    either is the one entry that would excuse the whole scan."""
+    assert not (THIRD_PARTY_VERSIONS & PAST_RELEASES), "a version cannot be both"
+    assert RELEASE not in NOT_THE_RELEASE, "the release cannot be its own exception"
+    assert NOT_THE_RELEASE == THIRD_PARTY_VERSIONS | PAST_RELEASES, "the union drifted"

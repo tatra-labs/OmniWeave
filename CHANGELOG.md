@@ -1,3 +1,61 @@
+# 1.0.1 - 2026-11-29
+
+**The first version on PyPI, and the only reason this release exists.** 1.0.0 is the first
+published release and is installable only by cloning: `pip install omniweave` returns nothing,
+because the `publish` job of `release.yml` has never been reachable. Nothing in the library
+changed here. Every change is release engineering, and the one that forces a new version number
+is the workflow trigger.
+
+## Why 1.0.1 and not 1.0.0
+
+The fourteen distribution names have to be claimed on PyPI **one at a time**. A PyPI pending
+publisher is unique on `(owner, repository, workflow, environment)` and is consumed when it
+converts to a normal publisher on first use, so the first publish is fourteen runs of one tag,
+each registering the next pending publisher and uploading one distribution alone. A tag push gives
+one run, so the rounds are dispatched instead -- and a dispatch uses the workflow definition from
+the **selected ref**. `v1.0.0`'s tree does not carry a dispatch trigger, and re-creating a
+published tag would orphan the SLSA provenance its GitHub release already carries.
+
+So the first tag that can be bootstrapped is the first one cut after that trigger landed. PyPI's
+history therefore starts at 1.0.1 while this repository's starts at 1.0.0, and the 1.0.0 artefacts
+remain exactly where they were, on the GitHub release.
+
+## What changed
+
+- **`release.yml` can publish one distribution.** A `workflow_dispatch` trigger takes one input,
+  `bootstrap`, naming a single distribution; the group splitter moves everything else aside and
+  each of the four upload steps carries a condition on its own group. A full release behaves as
+  before: four uploads, in dependency order, with `skip-existing` on the first alone.
+- **The SBOM sanity check exists.** `tools/check_sbom.py` holds the component-count bounds that
+  must pass before anything is signed -- a cap, and a floor with two arms, of which exactly one
+  runs: a fixed fraction of the previous stable release's count per format when there is a previous
+  count, and the install profile's declared direct dependency count when there is not. The cap and
+  the fraction are constants in that file. `tools/sbom_baseline.toml`
+  is where a release records its counts for the next one, and it is empty until a release writes
+  it. The report names the arm that did not apply and why, rather than printing only the one that
+  did.
+- **A bootstrap round publishes without a signed SBOM; a release does not.** Requiring six SBOMs
+  of every round would regenerate identical output fourteen times over a tree that does not move
+  between rounds, and put fourteen chances of a partial scan failure in front of uploads whose
+  filenames are immutable. A round claims a name and uploads the same two files a release uploads,
+  so the waiver defers the SBOM and not the artefact. A step in `publish` refuses a run that named
+  no bootstrap distribution and whose SBOM job did not succeed.
+- **`docs/verify.md` no longer says the publish gate is unset.** It had been set for some days,
+  which no file could have detected, so the claim is replaced by a dated reading. The practical
+  consequence for anyone verifying a download: a `v*` tag now reaches the SBOM job, which exits 1
+  at its unwritten step, so a release run ends red. The 28 reproducible files and
+  `provenance.intoto.jsonl` are produced exactly as described, and recipe 2 is unaffected.
+
+## What is still not published
+
+Recipes 3 and 4 of `docs/verify.md` have nothing to verify at 1.0.1. The six SBOMs -- SPDX and
+CycloneDX over three install profiles -- are not generated yet, so none is signed and none is
+attached. The container image and the two data artefacts are likewise not published. A full
+release remains impossible until the SBOM job stops refusing, which is deliberate: it says so, in
+the step that refuses.
+
+`CONTRACT` and `SCHEMA` are unchanged. No migration is required, and no driver needs rebuilding.
+
 # 1.0.0 - 2026-11-10
 
 The first published release. omniweave indexes documents into a local SQLite corpus, keeping page
