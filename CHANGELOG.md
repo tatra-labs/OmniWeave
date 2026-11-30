@@ -1,3 +1,46 @@
+# 1.0.3 - 2026-11-30
+
+**The publish job ran for the first time, and could not finish.** 1.0.2 fixed the condition that
+had been skipping it; past that condition the job reached its attestation step and failed there,
+because its token had not been granted the scope that step writes with. No distribution was
+uploaded. Nothing in the library changed in 1.0.2, and the one library change here is unrelated to
+publishing.
+
+## Why 1.0.3 and not a re-run of v1.0.2
+
+A `workflow_dispatch` uses the workflow definition from the **selected ref**, so the fix cannot
+reach `v1.0.2`, whose tree keeps the ungranted scope permanently. This is the third tag the
+property has cost, and the reason it keeps costing is worth stating plainly rather than
+rediscovering: the release workflow's publish path can only be exercised by a tag, and a tag cannot
+be exercised before it exists. Each round therefore buys exactly one step further along that path.
+
+What the three rounds bought, in order: the job is reachable; the job's token can write what the
+job writes; and still unproven, the upload itself.
+
+## What changed
+
+- **The publish job's token can now persist the attestation the job creates.** A `permissions:`
+  block that names any scope leaves every scope it does not name unavailable, and that block named
+  the OIDC scope alone, so the attestation step received a 403 from the endpoint it posts to. The
+  block now names the three scopes GitHub's artifact-attestation documentation shows together. A
+  test asserts the set exactly and says in its own docstring that it is a register of something
+  checked by hand, not a derivation: what a pinned third-party action asks of a token is a property
+  of that action, which no reading of this repository can supply.
+- **A process-group signal the kernel refuses no longer replaces the child's own failure.** On
+  macOS, reaping a child that had already exited could raise a permissions error out of the cleanup
+  path, which then stood in for the real diagnosis the caller was raising, and skipped the wait that
+  collects the child. The leaked process objects became unraisable warnings that failed an unrelated
+  package's test later in the same session. Both signals now tolerate a refusal, and the reap
+  continues to the wait.
+
+## What is still not published
+
+No distribution has reached PyPI. The fourteen names remain unclaimed, and `omniweave-ports`'
+pending publisher is still registered and still unconsumed: a failure before the upload step
+performs no OIDC exchange, so there is nothing to re-register for the next round. The six signed
+SBOMs a full release owes are still unwritten, which is why a `v*` tag push ends red while a
+bootstrap round does not.
+
 # 1.0.2 - 2026-11-30
 
 **1.0.1 could not run the bootstrap it was cut for.** Its `publish` job carried a condition that

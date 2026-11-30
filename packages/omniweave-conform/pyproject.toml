@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omniweave-conform"
-version = "1.0.2"                     # == RELEASE. G5.
+version = "1.0.3"                     # == RELEASE. G5.
 description = "The twelve conformance suites, the driver testkit, the eval harness and the reference target compile.text.owtext."
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY.md", "LICENSES/*"]
