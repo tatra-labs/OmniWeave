@@ -937,13 +937,21 @@ def test_the_publish_side_is_gated_off_and_nothing_else_is(release: Workflow) ->
     GitHub release this ruling describes impossible to cut.
     """
     blocks = release.job_blocks()
-    #  D1037: a line that IS an `if:` key and names the gate, not a line equal to it -- both
-    #  conditions now carry a second clause. The header's mention is a comment, so the mutation
+    #  D1037: a condition that IS an `if:` key and names the gate, not a line equal to it -- both
+    #  conditions now carry further clauses. The header's mention is a comment, so the mutation
     #  this shape was written against (delete both real keys, watch the count hold) still fails.
+    #
+    #  D1039 folds first. `publish`'s condition is a block scalar now, so the gate sits on a
+    #  CONTINUATION line and the `if:` key line holds only `>-`; testing the key line alone would
+    #  have found one gated job and called the second one ungated.
     gated = [
         job
         for job, body in blocks.items()
-        if any(line.strip().startswith("if:") and PUBLISH_GATE in line for line in body)
+        if any(
+            PUBLISH_GATE in _fold(body, i)
+            for i, line in enumerate(body)
+            if line.strip().startswith("if:")
+        )
     ]
     assert gated == list(PUBLISH_SIDE), gated
     assert set(blocks) - set(gated) == {"tag-guard", "ci", "build", "provenance"}, sorted(blocks)
@@ -2139,15 +2147,39 @@ def test_a_bootstrap_round_matching_no_file_fails_rather_than_publishing_nothing
 # ==================================================================================================
 
 
+def _fold(lines: tuple[str, ...], start: int) -> str:
+    """One `if:` key as a single expression, whether it was written on one line or many.
+
+    D1039 made `publish`'s condition a folded block scalar, because the five clauses it now needs
+    do not fit in the 100 characters `test_house_style` allows. YAML joins those lines with spaces
+    and hands GitHub one string; this joins them the same way, so a test can keep asking what the
+    CONDITION says without caring how it was wrapped.
+
+    The scalar ends where the indentation returns to the key's own level or shallower, which is
+    the next key. A `>-` or `|-` indicator is dropped: it is YAML's punctuation, not the
+    expression's, and leaving it in would put a literal ">-" in the middle of every assertion.
+    """
+    head = lines[start].strip()
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    parts = ["if:"] if head in {"if: >-", "if: >", "if: |-", "if: |"} else [head]
+    for following in lines[start + 1 :]:
+        if not following.strip():
+            break
+        if len(following) - len(following.lstrip()) <= indent:
+            break
+        parts.append(following.strip())
+    return " ".join(parts)
+
+
 def _job_level_conditions(block: tuple[str, ...]) -> list[str]:
-    """The `if:` keys that belong to the JOB, not to one of its steps.
+    """The `if:` keys that belong to the JOB, not to one of its steps, each folded to one string.
 
     `publish` carries five: its own, and the four D1036 put on the upload steps. They are told
     apart by depth, which is how a reader tells them apart too -- a job key is indented four and a
     step key eight. Filtering on `"if:" in line` instead is what made the first version of
     `test_publish_runs_past_a_skipped_sbom_sign_and_still_waits_for_it` fail with five.
     """
-    return [line.strip() for line in block if line.startswith("    if:")]
+    return [_fold(block, i) for i, line in enumerate(block) if line.startswith("    if:")]
 
 
 def test_only_a_named_bootstrap_round_may_skip_the_sbom_gate(release: Workflow) -> None:
@@ -2169,17 +2201,61 @@ def test_publish_runs_past_a_skipped_sbom_sign_and_still_waits_for_it(release: W
     """Two halves of one property, and dropping either one breaks the bootstrap.
 
     A job whose `needs` holds a SKIPPED job is skipped itself unless its own condition calls a
-    status function, so without `success()` a bootstrap round would skip `sbom-sign`, skip
-    `publish` behind it, and claim no name at all. And `needs` must still NAME `sbom-sign`, or a
-    full release would race the job it is gated on instead of waiting for it.
+    status function -- and D1037 read that as licence to use `success()`, which is a status
+    function AND is false when a needed job was skipped. Run 46380190253 skipped `sbom-sign` by
+    design and then skipped `publish` behind it, claiming no name. So the half this test names
+    first is now spelled `!cancelled()`, and `success()` is the one spelling it must refuse.
+
+    The second half is unchanged: `needs` must still NAME `sbom-sign`, or a full release would
+    race the job it is gated on instead of waiting for it.
     """
     block = release.job_blocks()["publish"]
     conditions = _job_level_conditions(block)
     assert len(conditions) == 1, conditions
-    assert conditions[0].startswith("if: success()"), conditions[0]
-    assert PUBLISH_GATE in conditions[0], conditions[0]
+    condition = conditions[0]
+    assert "!cancelled()" in condition, condition
+    assert not condition.startswith("if: success()"), (
+        "this is the exact condition run 46380190253 proved skips a bootstrap round: `success()` "
+        "is false when a job in `needs` was skipped, and `sbom-sign` is skipped by design there"
+    )
+    #  The two jobs whose artefacts this one uploads, tested by name rather than left to the
+    #  status function: what `publish` may never do is upload something that was not built.
+    assert "needs.build.result == 'success'" in condition, condition
+    assert "needs.provenance.result == 'success'" in condition, condition
+    #  Hyphenated job ids are not valid property names in a GitHub expression, so the index form
+    #  is the only one that reads `sbom-sign`'s result rather than evaluating to null.
+    assert "needs['sbom-sign'].result" in condition, condition
+    assert "inputs.bootstrap != ''" in condition, condition
+    assert PUBLISH_GATE in condition, condition
     needs = [line.strip() for line in block if line.strip().startswith("needs:")]
     assert needs == ["needs: [build, provenance, sbom-sign]"], needs
+
+
+STATUS_FUNCTIONS = ("success()", "failure()", "cancelled()", "always()")
+"""GitHub's four job-status check functions. `!cancelled()` contains `cancelled()`."""
+
+
+def test_the_publish_condition_calls_exactly_one_status_function(release: Workflow) -> None:
+    """D1039's lesson, and the one a future edit is most likely to undo.
+
+    An `if:` expression containing NONE of these four has `success()` ANDed onto it by GitHub. So
+    a condition rewritten as a tidy list of `needs.<job>.result` tests -- which is exactly what
+    someone simplifying this would write -- silently regains the behaviour that skipped the first
+    bootstrap round, while READING as though it had been fixed. There is no way to see that in
+    the file; this test is the only place it is written down as a check rather than as prose.
+
+    Exactly one, because two would mean the condition is arguing with itself about which result
+    it trusts, and `always()` in particular would publish through a cancelled run that section
+    6.3 says must never be cancelled in the first place.
+    """
+    condition = _job_level_conditions(release.job_blocks()["publish"])[0]
+    called = [one for one in STATUS_FUNCTIONS if one in condition]
+    assert called == ["cancelled()"], (
+        f"publish's condition calls {called or 'no status function'}; it must call exactly one, "
+        "and `!cancelled()` is the only one that admits a SKIPPED sbom-sign without also "
+        f"admitting a cancelled run. With none of {list(STATUS_FUNCTIONS)} present GitHub ANDs "
+        "`success()` on, which is the D1039 bug restored invisibly."
+    )
 
 
 def test_a_full_release_cannot_publish_without_the_sbom_job(release: Workflow) -> None:

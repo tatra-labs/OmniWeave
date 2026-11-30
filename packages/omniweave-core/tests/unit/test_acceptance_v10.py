@@ -61,10 +61,27 @@ def test_the_publish_half_is_gated_off_and_needs_no_environment() -> None:
     #
     #  D1037 loosened the equality to "a line that IS an `if:` key and names the gate", because
     #  both conditions grew a second clause: `inputs.bootstrap == ''` on sbom-sign, so a bootstrap
-    #  round skips section 7.3 rule 4, and `success()` on publish, so a skipped sbom-sign does not
-    #  skip the publish with it. The mutation property is the part that mattered and it survives --
-    #  the header's mention is a comment and does not start with `if:`.
-    gated = [one for one in workflow.splitlines() if one.strip().startswith("if:") and gate in one]
+    #  round skips section 7.3 rule 4, and a status function on publish, so a skipped sbom-sign
+    #  does not skip the publish with it. The mutation property is the part that mattered and it
+    #  survives -- the header's mention is a comment and does not start with `if:`.
+    #
+    #  D1039: publish's condition is a folded block scalar now, five clauses over five lines, so
+    #  the gate is no longer ON the `if:` line. A key line plus the more-indented lines under it
+    #  is what YAML hands GitHub, and it is what this has to read -- the previous shape would have
+    #  counted one gated job here and reported the ruling broken.
+    lines = workflow.splitlines()
+    gated = []
+    for index, one in enumerate(lines):
+        if not one.strip().startswith("if:"):
+            continue
+        indent = len(one) - len(one.lstrip())
+        folded = [one.strip()]
+        for following in lines[index + 1 :]:
+            if not following.strip() or len(following) - len(following.lstrip()) <= indent:
+                break
+            folded.append(following.strip())
+        if gate in " ".join(folded):
+            gated.append(" ".join(folded))
     assert len(gated) == 2, (
         f"release.yml gates {len(gated)} job(s) on the publish variable, not the two D1016 names"
     )

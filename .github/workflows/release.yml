@@ -113,6 +113,13 @@
 # section 6.8 refuses a check that can stop being one. So `publish`'s first real step asserts the
 # property instead: a run with no bootstrap input whose `sbom-sign` did not succeed exits 1 before
 # it downloads anything. The expression is the optimisation; the step is the guard.
+#
+# AND THE EXPRESSION WAS WRONG, WHICH IS WHY THE DIVISION WAS WORTH MAKING (D1039). D1037's
+# `publish` condition read `success() && ...`, and `success()` is false when a job in `needs` was
+# SKIPPED -- so the first bootstrap round skipped `sbom-sign` as designed and then skipped
+# `publish` as well, claiming nothing. The guard step was not reached and did not need to be: the
+# expression failed CLOSED. That is the property the division buys. A reader changing either one
+# should know which of the two is allowed to be wrong, and it is the expression.
 
 name: release
 
@@ -461,15 +468,37 @@ jobs:
     #  once that one is skipped; the condition is repeated here because a reader checking whether
     #  this repository can publish should find the answer on the publish job itself.
     #
-    #  D1037 adds `success()`, which is load-bearing rather than decorative. A job whose `needs`
-    #  holds a SKIPPED job is itself skipped, unless its own condition calls a status function --
-    #  so without this a bootstrap round would skip `sbom-sign`, then skip `publish`, and the
-    #  bootstrap would claim no names at all. `success()` is chosen over `always()` and over
-    #  `!cancelled()` for its failure direction: if it turns out to treat a skipped dependency as
-    #  a failure, a bootstrap round is SKIPPED and visibly does nothing, which is recoverable,
-    #  rather than publishing with the gate off, which is not. `needs` is deliberately unchanged,
-    #  so a full release still WAITS for `sbom-sign` and the step below refuses one that failed.
-    if: success() && vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'
+    #  D1037 added `success()` here, and D1039 REPLACED IT, because the branch D1037 named as the
+    #  recoverable one is the branch that happened. A job whose `needs` holds a SKIPPED job is
+    #  itself skipped unless its own condition calls a status function -- and `success()` IS a
+    #  status function, but it is ALSO false when a needed job was skipped. D1037 wrote: "if it
+    #  turns out to treat a skipped dependency as a failure, a bootstrap round is SKIPPED and
+    #  visibly does nothing, which is recoverable, rather than publishing with the gate off, which
+    #  is not." MEASURED ON run 46380190253, a dispatch of v1.0.1 naming omniweave-ports on
+    #  2026-11-30: sbom-sign skipped as intended, publish skipped behind it with zero steps run,
+    #  no name claimed. The cost of choosing the safe direction was one 40-minute run.
+    #
+    #  WHY THIS IS NOT A LIST OF `needs.<job>.result` TESTS AND NOTHING ELSE. An `if:` containing
+    #  NONE of the four status functions has `success()` ANDed onto it by GitHub. Writing the
+    #  result tests alone would therefore reproduce the same skip, invisibly and with a condition
+    #  that reads as though it had been fixed. A status function is mandatory here;
+    #  `test_the_publish_condition_calls_exactly_one_status_function` is what keeps one present.
+    #
+    #  `!cancelled()` is the one that fits: it admits a skipped dependency, which is the whole
+    #  point, while still refusing a cancelled run -- and section 6.3 already refuses to cancel a
+    #  release, so a cancelled one is a human with a reason. `always()` would publish THROUGH a
+    #  cancellation. The two `needs` results are then tested by name rather than left to a status
+    #  function, because what this job may not do is publish artefacts that were not built.
+    #
+    #  `needs` is deliberately unchanged, so a full release still WAITS for `sbom-sign`, and the
+    #  step below is still the guard: the sbom-sign clause here is the optimisation that keeps a
+    #  failed full release from pausing at a reviewer gate it would only fail past.
+    if: >-
+      !cancelled()
+      && needs.build.result == 'success'
+      && needs.provenance.result == 'success'
+      && (needs['sbom-sign'].result == 'success' || inputs.bootstrap != '')
+      && vars.OMNIWEAVE_RELEASE_PUBLISH == 'true'
     needs: [build, provenance, sbom-sign]
     runs-on: ubuntu-latest
     timeout-minutes: 20
